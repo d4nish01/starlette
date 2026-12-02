@@ -4,7 +4,7 @@ import contextlib
 import functools
 import json
 import uuid
-from collections.abc import AsyncGenerator, AsyncIterator, Callable, Generator
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Generator, Iterator
 from typing import Never, TypedDict
 
 import pytest
@@ -225,6 +225,24 @@ def test_router(client: TestClient) -> None:
     response = client.get("/static/123")
     assert response.status_code == 200
     assert response.text == "xxxxx"
+
+
+def test_allow_header_sorted(test_client_factory: TestClientFactory) -> None:
+    # Route.methods is a set, so joining it directly produces an order that
+    # varies with the process hash seed. The Allow header must be deterministic.
+    route = Route("/", endpoint=homepage, methods=["GET", "POST", "PUT"])
+
+    class ReverseSet(set[str]):
+        def __iter__(self) -> Iterator[str]:
+            return iter(sorted(set.__iter__(self), reverse=True))
+
+    # Force a non-sorted iteration order, as happens with some hash seeds.
+    route.methods = ReverseSet(route.methods)
+    app = Router([route])
+    with test_client_factory(app) as client:
+        response = client.delete("/")
+        assert response.status_code == 405
+        assert response.headers["allow"] == "GET, HEAD, POST, PUT"
 
 
 def test_route_converters(client: TestClient) -> None:
